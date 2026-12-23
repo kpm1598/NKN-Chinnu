@@ -1,3 +1,4 @@
+```yaml
 name: Build
 on:
   push: { branches: [main] }
@@ -34,7 +35,7 @@ jobs:
             exit 1
           fi
           # Every action must be pinned to a full 40-character commit SHA.
-          bad=$(grep -Rh 'uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40} ' || true)
+          bad=$(grep -RhE '^[[:space:]]*-?[[:space:]]*uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
           if [ -n "$bad" ]; then
             echo 'Unpinned action found:'
             echo "$bad"
@@ -110,3 +111,4 @@ jobs:
             echo "=== $p ==="
             dotnet list "$p" package --vulnerable --include-transitive || true
           done
+```

@@ -37,13 +37,23 @@ public sealed class Ears : IDisposable
     /// <summary>How readily the name is heard: more boost or a lower threshold wakes more easily, and more often by mistake. Set from the bench in tests/Itachi.VoiceLab.</summary>
     public static float Boost = 2.0f, Sure = .10f;
 
+    bool _spotFailed; // logged once; EnableWake is called on every frame, so a missing model must not be retried (or re-logged) per frame. Recovery needs Ears recreated (app restart) once the models are installed.
     public void EnableWake(bool on)
     {
-        Wake = on; if (!on || _spot != null) return;
-        var c = new KeywordSpotterConfig { MaxActivePaths = 4, KeywordsScore = Boost, KeywordsThreshold = Sure }; c.FeatConfig.SampleRate = Mic.Rate; c.FeatConfig.FeatureDim = 80; c.ModelConfig.Transducer.Encoder = Where.Kws("encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"); c.ModelConfig.Transducer.Decoder = Where.Kws("decoder-epoch-12-avg-2-chunk-16-left-64.onnx"); c.ModelConfig.Transducer.Joiner = Where.Kws("joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"); c.ModelConfig.Tokens = Where.Kws("tokens.txt"); c.ModelConfig.NumThreads = 1;
-        // The library reads the names once, from a file (handed over in memory they lose their accents), so the file is this moment's own.
-        var file = Path.Combine(Path.GetTempPath(), $"itachi-names-{Guid.NewGuid():n}.txt"); File.WriteAllText(file, Names(), new UTF8Encoding(false)); c.KeywordsFile = file;
-        try { _spot = new(c); _wake = _spot.CreateStream(); } finally { try { File.Delete(file); } catch (IOException) { } }
+        Wake = on; if (!on || _spot != null || _spotFailed) return;
+        try
+        {
+            var c = new KeywordSpotterConfig { MaxActivePaths = 4, KeywordsScore = Boost, KeywordsThreshold = Sure }; c.FeatConfig.SampleRate = Mic.Rate; c.FeatConfig.FeatureDim = 80; c.ModelConfig.Transducer.Encoder = Where.Kws("encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"); c.ModelConfig.Transducer.Decoder = Where.Kws("decoder-epoch-12-avg-2-chunk-16-left-64.onnx"); c.ModelConfig.Transducer.Joiner = Where.Kws("joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"); c.ModelConfig.Tokens = Where.Kws("tokens.txt"); c.ModelConfig.NumThreads = 1;
+            // The library reads the names once, from a file (handed over in memory they lose their accents), so the file is this moment's own.
+            var file = Path.Combine(Path.GetTempPath(), $"itachi-names-{Guid.NewGuid():n}.txt"); File.WriteAllText(file, Names(), new UTF8Encoding(false)); c.KeywordsFile = file;
+            try { _spot = new(c); _wake = _spot.CreateStream(); } finally { try { File.Delete(file); } catch (IOException) { } }
+        }
+        // A missing or corrupt wake model must never stop the microphone opening: listening still works, only the name is not spotted.
+        catch (Exception e)
+        {
+            // The spotter may exist even if its stream failed: release native resources (stream first, as in Dispose) before dropping the references, so nothing leaks and Dispose cannot double-dispose nulls.
+            try { _wake?.Dispose(); } catch { } try { _spot?.Dispose(); } catch { } _wake = null; _spot = null; _spotFailed = true; Log.Error("wake word unavailable; microphone still opens", e);
+        }
     }
     /// <summary>Spellings of the name in the spotter's own word pieces, covering how people say it.</summary>
     static string Names()

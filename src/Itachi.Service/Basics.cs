@@ -10,6 +10,20 @@ namespace Itachi.Service;
 /// <summary>Credentials, encrypted by Windows for this user account only. Values never reach the log, the pipe or a model.</summary>
 public sealed class Secrets(string folder)
 {
+    /// <summary>The only credentials the owner may set or import by name. Exact ordinal match: aliases that would sanitise to the same file (gemini!, /gemini) are rejected, and internal-only names (google.refresh, google.scopes, phone) are never user-writable.</summary>
+    public static bool IsUserSettable(string? name) => name is "gemini" or "ai.openai" or "ai.anthropic" or "ai.openrouter" or "ai.groq" or "ai.custom" or "google.client" or "google.secret" or "github" or "cloud";
+    static bool IsVariableName(string? v) => v is { Length: >= 1 and <= 128 } && (char.IsAsciiLetter(v[0]) || v[0] == '_') && v.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+    /// <summary>Imports a credential from an environment variable (User target first, then the process environment). Validates the destination against the same allowlist as secret.set; the value is never logged or returned.</summary>
+    public void Import(string? name, string? variable, Func<string, EnvironmentVariableTarget, string?>? env = null)
+    {
+        if (!IsUserSettable(name)) throw new ArgumentException("Unknown credential.");
+        if (!IsVariableName(variable)) throw new ArgumentException("That variable name isn't valid.");
+        env ??= Environment.GetEnvironmentVariable;
+        var v = env(variable!, EnvironmentVariableTarget.User) ?? env(variable!, EnvironmentVariableTarget.Process);
+        if (string.IsNullOrWhiteSpace(v)) throw new ArgumentException("That variable isn't set.");
+        v = v.Trim(); if (Encoding.UTF8.GetByteCount(v) > 8192) throw new ArgumentException("That value is too long to be a credential.");
+        Set(name!, v); Log.Info($"credential imported: {name} from {variable}");
+    }
     static readonly byte[] Salt = "itachi.v1"u8.ToArray();
     string File_(string name) => Path.Combine(folder, string.Concat(name.Where(c => char.IsLetterOrDigit(c) || c is '.' or '-')) + ".bin");
     public void Set(string name, string value) { Directory.CreateDirectory(folder); File.WriteAllBytes(File_(name), ProtectedData.Protect(Encoding.UTF8.GetBytes(value), Salt, DataProtectionScope.CurrentUser)); }

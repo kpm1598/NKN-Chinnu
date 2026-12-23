@@ -2,6 +2,8 @@
 
 Licences were read from the packages, the model pages or the repositories on 18 December 2026.
 
+NuGet package versions are pinned exactly in `Directory.Packages.props` (Central Package Management). These are selected baseline versions, not necessarily the latest available.
+
 ## Shipped with the app
 
 | Component | Version | Licence | Used for |
@@ -19,6 +21,14 @@ Licences were read from the packages, the model pages or the repositories on 18 
 | GTCRN | simple | MIT | noise reduction |
 | Zipformer keyword model (GigaSpeech) | 3.3M | Apache-2.0 | wake word |
 | Oxanium typeface | variable | SIL OFL 1.1, `assets/fonts/Oxanium-OFL.txt` | V2 headings |
+
+## Used only by the tests, not shipped
+
+| Component | Version | Licence | Used for |
+|---|---|---|---|
+| Microsoft.NET.Test.Sdk | 18.13.0 | MIT | running the test suite |
+| xunit | 2.9.3 | Apache-2.0 | test framework |
+| xunit.runner.visualstudio | 3.1.5 | Apache-2.0 | test discovery/runner |
 
 ## Downloaded when you ask for it, not shipped
 

@@ -12,6 +12,8 @@ Open an issue with the bug form. Say what you did, what you expected and what ha
 2. Set it up as in [Build it yourself](README.md#build-it-yourself).
 3. Make the change. If it fixes a bug, add a test that fails without the fix.
 4. Run `./test.sh`. All tests should pass. A few measure time and can fail on a busy PC; run those again alone.
+
+The .NET SDK version is pinned in `global.json` (10.0.405, newer patches allowed); a machine with only an older SDK will refuse to build until updated. NuGet package versions are pinned exactly in `Directory.Packages.props` — do not add `Version` attributes to project files. CI builds every project and runs the test suite except `MediaTests` (needs a real FFmpeg) and `PhoneTests` (spawns Node); those two still run locally via `./test.sh`.
 5. Open a pull request that says what changed and why.
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows how the parts fit together.

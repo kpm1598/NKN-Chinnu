@@ -6,11 +6,107 @@ permissions: { contents: read }
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with: { dotnet-version: 10.0.x }
-      # The tests need a sound device and the voice models, so they run on a real PC; here everything is only built.
-      - name: Build
+      # Actions are pinned to full commit SHAs (version in the comment) so a
+      # moved tag can never change what runs here. Update deliberately.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { global-json-file: global.json }
+      - name: Toolchain record
         shell: bash
-        run: for p in src/Itachi.Service src/Itachi.Cli src/Itachi.Control src/Itachi.Spatial tests/Itachi.Tests; do dotnet build "$p" -c Release --nologo -v q || exit 1; done
+        run: |
+          echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          dotnet --info
+      - name: Pin hygiene
+        shell: bash
+        run: |
+          # No floating package versions anywhere: not in project files, and
+          # not in the central file either. Wildcards (3.*, 10.*) and ranges
+          # ([1.0,2.0)) are rejected; only exact versions may be pinned.
+          if grep -R --include='*.csproj' -E 'Version="[^"]*(\*|\[|\()' src tests; then
+            echo 'Floating package version found above; pin an exact version in Directory.Packages.props.'
+            exit 1
+          fi
+          if grep -E '<PackageVersion[^>]*Version="[^"]*(\*|\[|\()' Directory.Packages.props; then
+            echo 'Floating PackageVersion found above; Directory.Packages.props must hold exact versions only.'
+            exit 1
+          fi
+          # Every action must be pinned to a full 40-character commit SHA.
+          bad=$(grep -RhE '^[[:space:]]*-?[[:space:]]*uses:' .github/workflows/*.yml | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+          if [ -n "$bad" ]; then
+            echo 'Unpinned action found:'
+            echo "$bad"
+            exit 1
+          fi
+          echo 'Pin hygiene OK.'
+      # Every retained project is built. The labs (Live, MindLab, VoiceLab,
+      # Practice) are build-only here: they drive a real desktop, microphone
+      # and voice models, so they are never run in CI.
+      - name: Build all projects
+        shell: bash
+        run: |
+          for p in \
+            src/Itachi.Core \
+            src/Itachi.Hands \
+            src/Itachi.Service \
+            src/Itachi.Shell \
+            src/Itachi.Spatial \
+            src/Itachi.Control \
+            src/Itachi.Cli \
+            tests/Itachi.Tests \
+            tests/Itachi.Live \
+            tests/Itachi.MindLab \
+            tests/Itachi.VoiceLab \
+            tests/Itachi.Practice
+          do
+            echo "=== Building $p ==="
+            dotnet build "$p" -c Release --nologo || exit 1
+          done
+      # Compile-check the installer source only. This mirrors the csc.exe
+      # invocation in scripts/package.ps1 but writes to a temp directory:
+      # no payload, no installer, no registry or shortcut changes, and the
+      # produced exe is never run.
+      - name: Setup.cs compile-check
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
+          $outDir = Join-Path $env:RUNNER_TEMP 'setup-check'
+          New-Item -ItemType Directory -Force $outDir | Out-Null
+          $refs = '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll'
+          & $csc /nologo /target:winexe /optimize+ /platform:x64 "/win32icon:assets\itachi.ico" "/win32manifest:src\Itachi.Setup\app.manifest" $refs "/out:$(Join-Path $outDir 'SetupCheck.exe')" 'src\Itachi.Setup\Setup.cs'
+          if ($LASTEXITCODE) { throw 'Setup.cs compile-check failed.' }
+          Write-Host 'Setup.cs compile-check OK.'
+      # The test suite is fake-service based (scripted fake model, fake
+      # Google/GitHub/Gemini Live, stand-in servers), so it needs no
+      # microphone, GPU, models or external accounts. Two classes are
+      # excluded by name: MediaTests needs a real FFmpeg, and PhoneTests
+      # spawns Node running cloud/serve.mjs. Nothing else is excluded.
+      - name: Test
+        shell: bash
+        run: dotnet test tests/Itachi.Tests -c Release --nologo --filter "FullyQualifiedName!~MediaTests&FullyQualifiedName!~PhoneTests"
+      # Informational only in Phase 0: records the vulnerable-package
+      # baseline in the log; it does not gate the build.
+      - name: Vulnerable packages (informational)
+        if: always()
+        shell: bash
+        run: |
+          for p in \
+            src/Itachi.Core \
+            src/Itachi.Hands \
+            src/Itachi.Service \
+            src/Itachi.Shell \
+            src/Itachi.Spatial \
+            src/Itachi.Control \
+            src/Itachi.Cli \
+            tests/Itachi.Tests \
+            tests/Itachi.Live \
+            tests/Itachi.MindLab \
+            tests/Itachi.VoiceLab \
+            tests/Itachi.Practice
+          do
+            echo "=== $p ==="
+            dotnet list "$p" package --vulnerable --include-transitive || true
+          done

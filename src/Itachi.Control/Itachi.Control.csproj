@@ -9,7 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="..\..\assets\fonts\Anek.ttf" Link="Anek.ttf" />
-    <PackageReference Include="QRCoder" Version="1.*" />
+    <PackageReference Include="QRCoder" />
     <ProjectReference Include="..\Itachi.Core\Itachi.Core.csproj" />
   </ItemGroup>
 </Project>

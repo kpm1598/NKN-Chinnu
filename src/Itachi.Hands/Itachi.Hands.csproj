@@ -3,7 +3,7 @@
     <RootNamespace>Itachi.Hands</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Interop.UIAutomationClient" Version="10.*" />
+    <PackageReference Include="Interop.UIAutomationClient" />
     <ProjectReference Include="..\Itachi.Core\Itachi.Core.csproj" />
   </ItemGroup>
 </Project>
